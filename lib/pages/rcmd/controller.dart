@@ -5,7 +5,8 @@ import 'package:PiliPlus/utils/storage_pref.dart';
 
 class RcmdController extends CommonListController {
   late bool enableSaveLastData = Pref.enableSaveLastData;
-  final bool appRcmd = Pref.appRcmd;
+  late final bool appRcmd = Pref.appRcmd;
+  bool _refreshRequested = false;
 
   int? lastRefreshAt;
   late bool savedRcmdTip = Pref.savedRcmdTip;
@@ -20,16 +21,36 @@ class RcmdController extends CommonListController {
     queryData();
   }
 
-  @override
-  Future<LoadingState> customGetData() {
+  Future<LoadingState> fetchPage(int freshIdx) {
     return appRcmd
-        ? VideoHttp.rcmdVideoListApp(freshIdx: page)
-        : VideoHttp.rcmdVideoList(freshIdx: page, ps: 20);
+        ? VideoHttp.rcmdVideoListApp(freshIdx: freshIdx)
+        : VideoHttp.rcmdVideoList(freshIdx: freshIdx, ps: 20);
+  }
+
+  @override
+  Future<LoadingState> customGetData() async {
+    final freshIdx = _refreshRequested ? 0 : page;
+    _refreshRequested = false;
+    try {
+      return await fetchPage(freshIdx);
+    } catch (error) {
+      return Error(error.toString());
+    }
+  }
+
+  @override
+  bool customHandleResponse(bool isRefresh, Success response) {
+    // The base controller increments page after accepting the list.
+    if (isRefresh) {
+      page = 0;
+      lastRefreshAt = null;
+    }
+    return false;
   }
 
   @override
   bool handleError(String? errMsg) {
-    return enableSaveLastData;
+    return enableSaveLastData && loadingState.value is Success;
   }
 
   @override
@@ -52,8 +73,8 @@ class RcmdController extends CommonListController {
 
   @override
   Future<void> onRefresh() {
-    page = 0;
-    isEnd = false;
+    if (isLoading) return Future.value();
+    _refreshRequested = true;
     return queryData();
   }
 }
